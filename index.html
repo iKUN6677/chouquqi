@@ -49,6 +49,51 @@
         #dock-indicator {
             transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
         }
+
+        /* 窗口高度不足时压缩弹窗，避免内容被截断 */
+        @media (max-height: 700px) {
+            #download-modal-content { padding: 18px 20px; }
+            .modal-head { margin-bottom: 12px; }
+            .modal-hero { width: 44px; height: 44px; font-size: 20px; margin-bottom: 8px; }
+            #modal-title { font-size: 20px; }
+            #pwd-card { padding: 10px 12px; margin-bottom: 10px; }
+            #pwd-text { font-size: 20px; }
+            #pwd-bar-wrap { margin-bottom: 12px; }
+            #pwd-go-hint { margin-top: 4px; }
+            #modal-pwd-view > button:last-of-type { margin-top: 8px; }
+        }
+
+        /* 弹窗内的细滚动条：避免深浅色下出现刺眼的粗轨道 */
+        .nice-scroll {
+            scrollbar-width: thin;
+            scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
+            overscroll-behavior: contain;
+        }
+        .nice-scroll::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        .nice-scroll::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .nice-scroll::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.45);
+            border-radius: 999px;
+        }
+        .nice-scroll::-webkit-scrollbar-thumb:hover {
+            background: rgba(148, 163, 184, 0.7);
+        }
+        @media (prefers-color-scheme: dark) {
+            .nice-scroll {
+                scrollbar-color: rgba(120, 120, 128, 0.55) transparent;
+            }
+            .nice-scroll::-webkit-scrollbar-thumb {
+                background: rgba(120, 120, 128, 0.55);
+            }
+            .nice-scroll::-webkit-scrollbar-thumb:hover {
+                background: rgba(150, 150, 158, 0.75);
+            }
+        }
     </style>
 </head>
 <body class="font-sans text-slate-800 dark:text-slate-200 bg-slate-50 dark:bg-[#18181b] antialiased relative overflow-x-hidden">
@@ -281,20 +326,67 @@
 
     <!-- ================= 下载选择弹窗 (Modal) ================= -->
     <div id="download-modal" class="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 dark:bg-black/70 backdrop-blur-sm modal-leave transition-modal">
-        <div id="download-modal-content" class="bg-white dark:bg-[#25252b] rounded-3xl shadow-2xl p-8 max-w-md w-full mx-4 relative transform transition-modal modal-content-leave border border-transparent dark:border-gray-700">
-            <button onclick="closeDownloadModal()" class="absolute top-4 right-4 text-slate-400 hover:text-slate-800 dark:hover:text-white transition">
+        <div id="download-modal-content" class="bg-white dark:bg-[#25252b] rounded-3xl shadow-2xl p-6 sm:p-7 max-w-md w-full mx-4 max-h-[88vh] flex flex-col overflow-hidden relative transform transition-modal modal-content-leave border border-transparent dark:border-gray-700">
+            <button onclick="closeDownloadModal()" class="absolute top-4 right-4 z-10 w-9 h-9 flex items-center justify-center rounded-full text-slate-400 hover:text-slate-800 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition">
                 <i class="fa-solid fa-xmark text-xl"></i>
             </button>
-            <div class="text-center mb-6">
-                <div class="w-16 h-16 bg-blue-50 dark:bg-blue-900/30 text-primary rounded-full flex items-center justify-center text-3xl mx-auto mb-4">
-                    <i class="fa-solid fa-cloud-arrow-down"></i>
+
+            <!-- 通道列表视图 -->
+            <div id="modal-main-view" class="relative flex flex-col min-h-0 flex-1">
+                <div class="text-center mb-5 shrink-0 modal-head">
+                    <div class="w-16 h-16 bg-blue-50 dark:bg-blue-900/30 text-primary rounded-full flex items-center justify-center text-3xl mx-auto mb-4 modal-hero">
+                        <i class="fa-solid fa-cloud-arrow-down"></i>
+                    </div>
+                    <h3 class="text-2xl font-bold text-slate-800 dark:text-white" id="modal-title">选择下载源</h3>
+                    <p class="text-slate-500 dark:text-slate-400 text-sm mt-2" id="modal-desc">为了提供更好的下载体验，请选择您偏好的下载通道。</p>
+                    <p class="text-blue-500 dark:text-blue-400 text-xs font-medium mt-1">💡 蓝奏云通道需先复制提取码再前往</p>
                 </div>
-                <h3 class="text-2xl font-bold text-slate-800 dark:text-white" id="modal-title">选择下载源</h3>
-                <p class="text-slate-500 dark:text-slate-400 text-sm mt-2" id="modal-desc">为了提供更好的下载体验，请选择您偏好的下载通道。</p>
-                <p class="text-blue-500 dark:text-blue-400 text-xs font-medium mt-1">💡 选择"蓝奏云"时会自动复制提取码</p>
+
+                <div id="modal-links-container" class="nice-scroll space-y-3 overflow-y-auto overflow-x-hidden min-h-0 -mr-2 pr-2"></div>
+
+                <!-- 底部渐隐：内容可滚动时淡出，避免卡片被硬切一刀 -->
+                <div id="links-fade" class="pointer-events-none absolute inset-x-0 -bottom-1 h-8 opacity-0 transition-opacity duration-200 bg-gradient-to-t from-white via-white/60 to-transparent dark:from-[#25252b] dark:via-[#25252b]/60"></div>
             </div>
-            
-            <div id="modal-links-container" class="space-y-3"></div>
+
+            <!-- 蓝奏云提取码视图 -->
+            <div id="modal-pwd-view" class="hidden flex-1 min-h-0 overflow-y-auto overflow-x-hidden nice-scroll -mr-2 pr-2">
+                <div class="text-center mb-5 modal-head">
+                    <div class="w-16 h-16 bg-blue-50 dark:bg-blue-900/30 text-primary rounded-full flex items-center justify-center text-3xl mx-auto mb-4 modal-hero">
+                        <i class="fa-solid fa-cloud"></i>
+                    </div>
+                    <h3 class="text-xl font-bold text-slate-800 dark:text-white">蓝奏云下载</h3>
+                    <p class="text-slate-500 dark:text-slate-400 text-sm mt-2" id="pwd-desc">请先手动复制密码，再前往下载页</p>
+                </div>
+
+                <div id="pwd-card" class="bg-slate-50 dark:bg-[#1f1f23] border border-slate-200 dark:border-gray-700 rounded-2xl p-4 mb-4">
+                    <div class="text-xs text-slate-400 dark:text-slate-500 mb-1.5">提取码</div>
+                    <div class="flex items-center gap-3">
+                        <div id="pwd-text" class="flex-1 text-2xl font-black tracking-[0.28em] text-slate-800 dark:text-white select-all">----</div>
+                        <button id="pwd-copy-btn" type="button" class="shrink-0 bg-primary hover:bg-blue-600 text-white text-sm font-bold px-4 py-2.5 rounded-xl transition flex items-center gap-1.5 shadow-md shadow-blue-500/20">
+                            <i class="fa-regular fa-copy"></i>
+                            <span id="pwd-copy-label">复制密码</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-between text-xs mb-3">
+                    <span id="pwd-tip" class="text-slate-500 dark:text-slate-400">请先复制提取码，再点击下方按钮前往</span>
+                    <span id="pwd-count" class="font-mono font-bold text-primary">10s</span>
+                </div>
+                <div id="pwd-bar-wrap" class="h-1.5 w-full bg-slate-100 dark:bg-gray-700 rounded-full overflow-hidden mb-4">
+                    <div id="pwd-progress" class="h-full bg-primary rounded-full transition-[width] duration-100 ease-linear" style="width:0%"></div>
+                </div>
+
+                <button id="pwd-go-btn" type="button" disabled class="w-full py-3.5 rounded-xl font-bold text-slate-400 dark:text-slate-500 transition bg-slate-200 dark:bg-gray-700 cursor-not-allowed flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-arrow-up-right-from-square"></i>
+                    <span id="pwd-go-label">我已复制，立即前往</span>
+                </button>
+                <p id="pwd-go-hint" class="text-center text-xs text-slate-400 dark:text-slate-500 mt-2">复制上方密码后此按钮才会开启</p>
+
+                <button onclick="backToLinkList()" type="button" class="w-full mt-3 text-sm text-slate-500 dark:text-slate-400 hover:text-primary transition">
+                    <i class="fa-solid fa-arrow-left mr-1"></i> 返回其他下载通道
+                </button>
+            </div>
         </div>
     </div>
 
@@ -399,21 +491,26 @@
         });
 
         // --- 2. 下载弹窗数据与逻辑 ---
+        // 注意：type 为 'lanzou' 的通道不会直接跳转，而是先进入「复制提取码」页
         const downloadData = {
             'v4': {
                 title: '下载 v4.1 稳定版',
                 desc: '功能全面，界面现代。包含所有最新特性。',
                 links: [
-                    { name: '蓝奏云 (综合)', icon: 'fa-cloud', color: 'bg-blue-500 hover:bg-blue-600', url: 'https://nrhxh.lanzoum.com/i9T4W4kuu1zg', pwd: 'e0qr', isRec: true },
-                    { name: 'Gitee (国内极速)', icon: 'fa-code', color: 'bg-red-500 hover:bg-red-600', url: 'https://gitee.com/ikun671/chouquqi.io/releases/tag/v4.1%E7%89%88%E6%9C%AC' },
-                    { name: 'GitHub (原版)', icon: 'fa-brands fa-github', color: 'bg-slate-800 hover:bg-slate-900', url: 'https://github.com/iKUN6677/chouquqi/releases/tag/v4.1' }
+                    { name: '蓝奏云（高速）', type: 'lanzou', icon: 'fa-cloud', color: 'bg-blue-500 hover:bg-blue-600', url: 'https://nrhxh.lanzoum.com/iyteu4l4w79i', pwd: 'c6yk', isRec: true, note: '需复制提取码' },
+                    { name: 'yukaidi 云盘', icon: 'fa-hard-drive', color: 'bg-emerald-500 hover:bg-emerald-600', url: 'https://silver.yukaidi.com/s/DXNgUx' },
+                    { name: '希沃品课', icon: 'fa-chalkboard-user', color: 'bg-indigo-500 hover:bg-indigo-600', url: 'https://pinco.seewo.com/s/58702a7db08044e6af246d843dd5bef6' },
+                    { name: 'Gitee（国内极速）', icon: 'fa-code', color: 'bg-red-500 hover:bg-red-600', url: 'https://gitee.com/ikun671/chouquqi.io/releases/tag/v4.1%E7%89%88%E6%9C%AC' },
+                    { name: 'GitHub（原版）', icon: 'fa-brands fa-github', color: 'bg-slate-800 hover:bg-slate-900', url: 'https://github.com/iKUN6677/chouquqi/releases/tag/v4.1' }
                 ]
             },
             'v33': {
                 title: '下载 v3.4 经典版',
                 desc: '功能精简，简单纯粹。适合只需要基础抽取功能的老师。',
                 links: [
-                    { name: '蓝奏云下载', icon: 'fa-cloud', color: 'bg-blue-500 hover:bg-blue-600', url: 'https://nrhxh.lanzoum.com/iKakx4kutxyb', pwd: '3npk' }
+                    { name: '蓝奏云（高速）', type: 'lanzou', icon: 'fa-cloud', color: 'bg-blue-500 hover:bg-blue-600', url: 'https://nrhxh.lanzoum.com/iBgOS4l4w3gb', pwd: '8qpw', isRec: true, note: '需复制提取码' },
+                    { name: 'yukaidi 云盘', icon: 'fa-hard-drive', color: 'bg-emerald-500 hover:bg-emerald-600', url: 'https://silver.yukaidi.com/s/mgJMtL' },
+                    { name: '希沃品课', icon: 'fa-chalkboard-user', color: 'bg-indigo-500 hover:bg-indigo-600', url: 'https://pinco.seewo.com/s/50df4cad99ae4df0ad31af3b63859e28' }
                 ]
             }
         };
@@ -423,8 +520,74 @@
         const modalTitle = document.getElementById('modal-title');
         const modalDesc = document.getElementById('modal-desc');
         const linksContainer = document.getElementById('modal-links-container');
+        const mainView = document.getElementById('modal-main-view');
+        const pwdView = document.getElementById('modal-pwd-view');
+        const pwdText = document.getElementById('pwd-text');
+        const pwdCopyBtn = document.getElementById('pwd-copy-btn');
+        const pwdCopyLabel = document.getElementById('pwd-copy-label');
+        const pwdProgress = document.getElementById('pwd-progress');
+        const pwdCount = document.getElementById('pwd-count');
+        const pwdTip = document.getElementById('pwd-tip');
+        const pwdGoBtn = document.getElementById('pwd-go-btn');
+        const pwdGoLabel = document.getElementById('pwd-go-label');
+        const pwdGoHint = document.getElementById('pwd-go-hint');
+        const pwdDesc = document.getElementById('pwd-desc');
+        const pwdBarWrap = document.getElementById('pwd-bar-wrap');
+        const linksFade = document.getElementById('links-fade');
 
-        function openDownloadModal(version) {
+        // 列表可滚动且未到底时，底部渐隐提示还有内容
+        function updateLinksFade() {
+            if (!linksFade) return;
+            const el = linksContainer;
+            const scrollable = el.scrollHeight - el.clientHeight > 2;
+            const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
+            const visible = !mainView.classList.contains('hidden');
+            linksFade.style.opacity = (scrollable && !atBottom && visible) ? '1' : '0';
+        }
+        linksContainer.addEventListener('scroll', updateLinksFade);
+        window.addEventListener('resize', updateLinksFade);
+
+        const COUNTDOWN_MS = 10000;
+
+        // 当前提取码状态
+        const pwdState = {
+            url: '',
+            pwd: '',
+            copied: false,
+            started: false,
+            opened: false,
+            timer: null,
+            startAt: 0
+        };
+
+        // 复制到剪贴板：优先 Clipboard API，HTTP / file:// 等不安全上下文回退到 execCommand
+        async function copyToClipboard(text) {
+            try {
+                if (navigator.clipboard && window.isSecureContext) {
+                    await navigator.clipboard.writeText(text);
+                    return true;
+                }
+            } catch (e) { /* 继续走回退方案 */ }
+
+            try {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.setAttribute('readonly', '');
+                ta.style.position = 'fixed';
+                ta.style.top = '-9999px';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                ta.setSelectionRange(0, text.length);
+                const ok = document.execCommand('copy');
+                document.body.removeChild(ta);
+                return ok;
+            } catch (e) {
+                return false;
+            }
+        }
+
+        function renderLinks(version) {
             const data = downloadData[version];
             if (!data) return;
 
@@ -433,31 +596,50 @@
 
             linksContainer.innerHTML = '';
             data.links.forEach(link => {
-                const pwdHtml = link.pwd ? `<span class="block text-xs opacity-80 mt-1">提取码: ${link.pwd}</span>` : '';
-                const recHtml = link.isRec ? `<span class="absolute -top-2 -right-2 bg-yellow-400 text-yellow-900 text-xs font-bold px-2 py-0.5 rounded-full shadow-sm">推荐</span>` : '';
-                
-                const a = document.createElement('a');
-                a.href = link.url;
-                a.target = '_blank';
-                a.className = `relative w-full flex items-center p-4 rounded-xl text-white font-medium transition transform hover:-translate-y-0.5 shadow-md ${link.color}`;
-                a.innerHTML = `
-                    ${recHtml}
-                    <div class="w-8 flex justify-center"><i class="fa-solid ${link.icon} text-xl"></i></div>
+                const noteHtml = link.note ? `<span class="block text-xs opacity-80 mt-1"><i class="fa-solid fa-key mr-1"></i>${link.note}</span>` : '';
+                const badgeHtml = link.isRec ? `<span class="inline-block align-middle ml-2 bg-yellow-400 text-yellow-900 text-[10px] font-bold px-1.5 py-0.5 rounded-full">推荐</span>` : '';
+                const iconClass = link.icon.indexOf('fa-brands') === 0 ? link.icon : `fa-solid ${link.icon}`;
+
+                const item = document.createElement('div');
+                item.setAttribute('role', 'button');
+                item.setAttribute('tabindex', '0');
+                item.className = `relative w-full flex items-center p-4 rounded-xl text-white font-medium transition transform hover:-translate-y-0.5 shadow-md cursor-pointer ${link.color}`;
+                item.innerHTML = `
+                    <div class="w-8 flex justify-center"><i class="${iconClass} text-xl"></i></div>
                     <div class="flex-1 text-left ml-2">
-                        <div class="text-base">${link.name}</div>
-                        ${pwdHtml}
+                        <div class="text-base leading-tight">${link.name}${badgeHtml}</div>
+                        ${noteHtml}
                     </div>
                     <i class="fa-solid fa-arrow-right opacity-50"></i>
                 `;
-                
-                if (link.pwd) {
-                    a.addEventListener('click', () => {
-                        navigator.clipboard.writeText(link.pwd).catch(err => console.log('复制失败', err));
-                    });
-                }
-                
-                linksContainer.appendChild(a);
+
+                const activate = () => {
+                    if (link.type === 'lanzou') {
+                        showPwdView(link, version);
+                    } else {
+                        window.open(link.url, '_blank', 'noopener');
+                    }
+                };
+                item.addEventListener('click', activate);
+                item.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        activate();
+                    }
+                });
+
+                linksContainer.appendChild(item);
             });
+        }
+
+        function lockBodyScroll(lock) {
+            document.body.style.overflow = lock ? 'hidden' : '';
+        }
+
+        function openDownloadModal(version) {
+            backToLinkList(true);
+            renderLinks(version);
+            lockBodyScroll(true);
 
             modal.classList.remove('modal-leave');
             modal.classList.add('modal-enter');
@@ -465,9 +647,145 @@
                 modalContent.classList.remove('modal-content-leave');
                 modalContent.classList.add('modal-content-enter');
             }, 10);
+            linksContainer.scrollTop = 0;
+            requestAnimationFrame(updateLinksFade);
+        }
+
+        function showPwdView(link, version) {
+            pwdState.url = link.url;
+            pwdState.pwd = link.pwd || '';
+            pwdState.copied = false;
+            pwdState.opened = false;
+
+            pwdText.innerText = link.pwd || '----';
+            pwdDesc.innerText = '请先手动复制密码，再前往下载页（' + (version === 'v4' ? 'v4.1' : 'v3.4') + '）';
+            pwdCopyLabel.innerText = '复制密码';
+            pwdCopyBtn.classList.remove('bg-emerald-500', 'hover:bg-emerald-600');
+            pwdCopyBtn.classList.add('bg-primary', 'hover:bg-blue-600');
+            pwdGoBtn.disabled = true;
+            pwdGoBtn.className = 'w-full py-3.5 rounded-xl font-bold text-slate-400 dark:text-slate-500 transition bg-slate-200 dark:bg-gray-700 cursor-not-allowed flex items-center justify-center gap-2';
+            pwdGoLabel.innerText = '我已复制，立即前往';
+            pwdGoHint.innerText = '复制上方密码后此按钮才会开启';
+            pwdProgress.style.width = '0%';
+            pwdTip.innerText = '请先复制提取码，再点击下方按钮前往';
+            pwdCount.style.display = 'none';
+            pwdBarWrap.style.display = 'none';
+
+            mainView.classList.add('hidden');
+            pwdView.classList.remove('hidden');
+            pwdView.scrollTop = 0;
+        }
+
+        function startCountdown() {
+            clearInterval(pwdState.timer);
+            pwdState.startAt = Date.now();
+
+            pwdState.timer = setInterval(() => {
+                const elapsed = Date.now() - pwdState.startAt;
+                const remain = Math.max(0, COUNTDOWN_MS - elapsed);
+                const ratio = Math.min(1, elapsed / COUNTDOWN_MS);
+
+                pwdProgress.style.width = (ratio * 100).toFixed(1) + '%';
+                pwdCount.innerText = Math.ceil(remain / 1000) + 's';
+
+                if (remain <= 0) {
+                    clearInterval(pwdState.timer);
+                    pwdState.timer = null;
+                    pwdProgress.style.width = '100%';
+                    pwdCount.innerText = '0s';
+                    autoGo();
+                }
+            }, 80);
+        }
+
+        function autoGo() {
+            if (pwdState.opened) return;
+            pwdState.opened = true;
+            pwdTip.innerText = '正在打开下载页…';
+
+            let win = null;
+            try {
+                win = window.open(pwdState.url, '_blank', 'noopener');
+            } catch (e) { win = null; }
+
+            if (!win) {
+                // 定时器里打开新窗口常被浏览器拦截，改为当前页跳转，保证一定到达
+                pwdTip.innerText = '浏览器拦截了新窗口，正在跳转到下载页…';
+                setTimeout(() => { window.location.href = pwdState.url; }, 600);
+            } else {
+                pwdTip.innerText = '已在新标签页打开，提取码为 ' + pwdState.pwd;
+            }
+        }
+
+        function markCopied(autoStart) {
+            const firstTime = !pwdState.copied;
+            pwdState.copied = true;
+            pwdCopyLabel.innerText = '已复制';
+            pwdCopyBtn.classList.remove('bg-primary', 'hover:bg-blue-600');
+            pwdCopyBtn.classList.add('bg-emerald-500', 'hover:bg-emerald-600');
+            pwdGoBtn.disabled = false;
+            pwdGoBtn.className = 'w-full py-3.5 rounded-xl font-bold text-white transition bg-primary hover:bg-blue-600 shadow-lg shadow-blue-500/30 flex items-center justify-center gap-2';
+            pwdGoHint.innerText = '密码已复制到剪贴板，可粘贴到蓝奏云页面';
+
+            // 只有复制成功后才开始 10 秒倒计时，且不重复启动
+            if (autoStart !== false && firstTime && !pwdState.started) {
+                pwdState.started = true;
+                pwdCount.style.display = '';
+                pwdBarWrap.style.display = '';
+                pwdTip.innerText = '已复制，10 秒后自动前往';
+                startCountdown();
+            }
+        }
+
+        pwdCopyBtn.addEventListener('click', async () => {
+            const ok = await copyToClipboard(pwdState.pwd);
+            if (ok) {
+                markCopied();
+            } else {
+                // 复制失败：选中文字让用户手动按 Ctrl+C，同时放行前往按钮
+                const range = document.createRange();
+                range.selectNodeContents(pwdText);
+                const sel = window.getSelection();
+                sel.removeAllRanges();
+                sel.addRange(range);
+                // 没抓取到剪贴板时不启动倒计时，避免用户还没粘贴就被带走
+                markCopied(false);
+                pwdCopyLabel.innerText = '请手动复制';
+                pwdGoHint.innerText = '已选中密码，请按 Ctrl+C 复制';
+                pwdTip.innerText = '已选中提取码，复制后点击下方按钮前往';
+            }
+        });
+
+        // 直接点密码文字也可复制
+        pwdText.addEventListener('click', async () => {
+            const ok = await copyToClipboard(pwdState.pwd);
+            if (ok) markCopied();
+        });
+
+        pwdGoBtn.addEventListener('click', () => {
+            if (pwdGoBtn.disabled) return;
+            clearInterval(pwdState.timer);
+            pwdState.timer = null;
+            pwdState.opened = true;
+            window.open(pwdState.url, '_blank', 'noopener');
+        });
+
+        function backToLinkList(silent) {
+            clearInterval(pwdState.timer);
+            pwdState.timer = null;
+            pwdState.opened = false;
+            pwdState.started = false;
+            pwdView.classList.add('hidden');
+            mainView.classList.remove('hidden');
+            if (!silent) {
+                linksContainer.scrollTop = 0;
+            }
+            requestAnimationFrame(updateLinksFade);
         }
 
         function closeDownloadModal() {
+            backToLinkList(true);
+            lockBodyScroll(false);
             modalContent.classList.remove('modal-content-enter');
             modalContent.classList.add('modal-content-leave');
             modal.classList.remove('modal-enter');
